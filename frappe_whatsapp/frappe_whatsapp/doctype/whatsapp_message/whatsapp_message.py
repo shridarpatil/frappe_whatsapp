@@ -131,7 +131,7 @@ class WhatsAppMessage(Document):
                             "buttons": [
                                 {
                                     "type": "reply",
-                                    "reply": {"id": btn["id"], "title": btn["title"]}
+                                    "reply": {"id": btn["id"], "title": str(btn["title"])[:20]}
                                 }
                                 for btn in buttons_data[:3]
                             ]
