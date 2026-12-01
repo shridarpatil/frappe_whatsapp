@@ -207,7 +207,7 @@ def post():
 					media_data = response.json()
 					media_url = media_data.get("url")
 					mime_type = media_data.get("mime_type")
-					file_extension = mime_type.split('/')[1]
+					file_extension = (mime_type or 'audio/ogg').split(';')[0].split('/')[1].strip()
 
 					media_response = requests.get(media_url, headers=headers)
 					if media_response.status_code == 200:
