@@ -150,6 +150,43 @@ class TestGetNotificationsMap(IntegrationTestCase):
         self.assertIn("After Save", result["User"])
         self.assertIn("Test Utils Map Notif", result["User"]["After Save"])
 
+    def _names(self):
+        return get_notifications_map().get("User", {}).get("After Save", [])
+
+    def test_map_is_read_from_cache(self):
+        """The map is built once, not on every document event."""
+        get_notifications_map()
+        with patch("frappe_whatsapp.utils.frappe.get_all") as get_all:
+            for _ in range(5):
+                get_notifications_map()
+        get_all.assert_not_called()
+
+    def test_changes_show_at_once(self):
+        """Saving, disabling and deleting a notification update the cached map."""
+        self.test_maps_doctype_to_events()
+        notification = frappe.get_doc({
+            "doctype": "WhatsApp Notification",
+            "notification_name": "Test Utils Map Notif Changes",
+            "notification_type": "DocType Event",
+            "reference_doctype": "User",
+            "field_name": "mobile_no",
+            "doctype_event": "After Save",
+            "template": "test_utils_map_template-en",
+            "disabled": 0,
+        }).insert(ignore_permissions=True)
+        self.assertIn(notification.name, self._names())
+
+        notification.disabled = 1
+        notification.save(ignore_permissions=True)
+        self.assertNotIn(notification.name, self._names())
+
+        notification.disabled = 0
+        notification.save(ignore_permissions=True)
+        self.assertIn(notification.name, self._names())
+
+        frappe.delete_doc("WhatsApp Notification", notification.name, ignore_permissions=True, force=True)
+        self.assertNotIn(notification.name, self._names())
+
 
 class TestRunServerScriptForDocEvent(IntegrationTestCase):
     """Tests for run_server_script_for_doc_event."""

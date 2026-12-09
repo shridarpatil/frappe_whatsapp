@@ -10,7 +10,7 @@ from frappe.integrations.utils import make_post_request
 from frappe.desk.form.utils import get_pdf_link
 from frappe.utils import add_to_date, nowdate, datetime
 
-from frappe_whatsapp.utils import get_whatsapp_account
+from frappe_whatsapp.utils import clear_notifications_map, get_whatsapp_account
 
 
 class WhatsAppNotification(Document):
@@ -340,9 +340,21 @@ class WhatsAppNotification(Document):
             }).insert(ignore_permissions=True)
 
 
+    def on_update(self):
+        """Pick up the change on the next document event."""
+        clear_notifications_map()
+
     def on_trash(self):
         """On delete remove from schedule."""
-        frappe.cache().delete_value("whatsapp_notification_map")
+        clear_notifications_map()
+
+    def after_delete(self):
+        """Doc-event hooks may rebuild the map between on_trash and the delete."""
+        clear_notifications_map()
+
+    def after_rename(self, old, new, merge=False):
+        """The map holds notification names."""
+        clear_notifications_map()
 
 
     def format_number(self, number):
