@@ -72,10 +72,21 @@ def _send_whatsapp_notification(notification_name, doctype, docname, commit=Fals
         )
 
 
+NOTIFICATION_MAP_CACHE_KEY = "whatsapp_notification_map"
+
+
 def get_notifications_map():
-    """Get mapping."""
+    """Get mapping.
+
+    This runs on every event of every document, so the map is read from
+    cache; saving, renaming or deleting a WhatsApp Notification clears it.
+    """
     if frappe.flags.in_patch and not frappe.db.table_exists("WhatsApp Notification"):
         return {}
+
+    notification_map = frappe.cache().get_value(NOTIFICATION_MAP_CACHE_KEY)
+    if notification_map is not None:
+        return notification_map
 
     notification_map = {}
     enabled_whatsapp_notifications = frappe.get_all(
@@ -91,9 +102,19 @@ def get_notifications_map():
                 notification.doctype_event, []
             ).append(notification.name)
 
-    frappe.cache().set_value("whatsapp_notification_map", notification_map)
+    frappe.cache().set_value(NOTIFICATION_MAP_CACHE_KEY, notification_map)
 
     return notification_map
+
+
+def clear_notifications_map():
+    """Rebuild the map on next use, and again once the change is committed."""
+    frappe.cache().delete_value(NOTIFICATION_MAP_CACHE_KEY)
+    if hasattr(frappe.db, "after_commit"):
+        # Another request may rebuild it from the old rows before this commits.
+        frappe.db.after_commit.add(
+            lambda: frappe.cache().delete_value(NOTIFICATION_MAP_CACHE_KEY)
+        )
 
 
 def trigger_whatsapp_notifications_all():
