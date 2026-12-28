@@ -6,7 +6,7 @@ from frappe import _, throw
 from frappe.model.document import Document
 from frappe.integrations.utils import make_post_request
 
-from frappe_whatsapp.utils import get_whatsapp_account, format_number
+from frappe_whatsapp.utils import get_whatsapp_account, format_number, get_recipient
 
 class WhatsAppMessage(Document):
     def validate(self):
@@ -80,7 +80,7 @@ class WhatsAppMessage(Document):
 
             data = {
                 "messaging_product": "whatsapp",
-                "to": format_number(self.to),
+                **get_recipient(self.to),
                 "type": self.content_type,
             }
             if self.is_reply and self.reply_to_message_id:
@@ -199,7 +199,7 @@ class WhatsAppMessage(Document):
         template = frappe.get_doc("WhatsApp Templates", self.template)
         data = {
             "messaging_product": "whatsapp",
-            "to": format_number(self.to),
+            **get_recipient(self.to),
             "type": "template",
             "template": {
                 "name": template.actual_name or template.template_name,
