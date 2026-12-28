@@ -1,4 +1,6 @@
 """Run on each event."""
+import re
+
 import frappe
 
 from frappe.core.doctype.server_script.server_script_utils import EVENT_MAP
@@ -182,3 +184,14 @@ def format_number(number):
         number = number[1 : len(number)]
 
     return number
+
+
+def get_recipient(number):
+    """Address a Cloud API message.
+
+    A Business-Scoped User ID ("KE.1607003141051214", for users who hide their
+    phone number) goes in `recipient`, unaltered; phone numbers go in `to`.
+    """
+    if re.fullmatch(r"[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]+", number or ""):
+        return {"recipient_type": "individual", "recipient": number}
+    return {"to": format_number(number)}

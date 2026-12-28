@@ -135,6 +135,26 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(sent_data["to"], "919900112256")
 
     @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message.make_post_request")
+    def test_outgoing_message_to_bsuid_uses_recipient(self, mock_post):
+        """A Business-Scoped User ID goes in `recipient`, whole; `to` is for phone numbers."""
+        mock_post.return_value = {"messages": [{"id": "wamid.outgoing_bsuid_1"}]}
+        doc = frappe.get_doc({
+            "doctype": "WhatsApp Message",
+            "type": "Outgoing",
+            "to": "KE.1607003141051214",
+            "message": "Hello",
+            "message_type": "Manual",
+            "content_type": "text",
+            "whatsapp_account": "Test WA Msg Account",
+        })
+        doc.insert(ignore_permissions=True)
+        self.addCleanup(frappe.delete_doc, "WhatsApp Message", doc.name, force=True)
+
+        sent_data = json.loads(mock_post.call_args.kwargs["data"])
+        self.assertEqual(sent_data["recipient"], "KE.1607003141051214")
+        self.assertNotIn("to", sent_data)
+
+    @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message.make_post_request")
     def test_outgoing_reply_message(self, mock_post):
         """Test sending a reply message includes context."""
         mock_post.return_value = {
