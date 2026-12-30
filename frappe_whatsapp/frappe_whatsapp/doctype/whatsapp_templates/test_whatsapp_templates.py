@@ -235,6 +235,30 @@ class TestWhatsAppTemplates(IntegrationTestCase):
 
     @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_templates.whatsapp_templates.make_post_request")
     @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_templates.whatsapp_templates.make_request")
+    def test_on_trash_ignores_not_found_in_sentence_case(self, mock_request, mock_post):
+        """A template already gone on Meta is deleted locally."""
+        mock_post.return_value = {"id": "tmpl_gone_id", "status": "PENDING"}
+        doc = frappe.get_doc({
+            "doctype": "WhatsApp Templates",
+            "template_name": "test_tmpl_gone",
+            "template": "Delete me",
+            "category": "TRANSACTIONAL",
+            "language": frappe.db.get_value("Language", {"language_code": "en"}) or "en",
+            "language_code": "en",
+            "whatsapp_account": "Test WA Tmpl Account",
+        })
+        doc.insert(ignore_permissions=True)
+        response = MagicMock()
+        response.json.return_value = {"error": {"error_user_title": "Message template not found"}}
+        frappe.flags.integration_request = response
+        mock_request.side_effect = Exception("not found")
+
+        doc.delete(ignore_permissions=True)
+
+        self.assertFalse(frappe.db.exists("WhatsApp Templates", doc.name))
+
+    @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_templates.whatsapp_templates.make_post_request")
+    @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_templates.whatsapp_templates.make_request")
     def test_on_trash_deletes_from_meta(self, mock_request, mock_post):
         """Test on_trash calls Meta API to delete template."""
         mock_post.return_value = {"id": "tmpl_trash_id", "status": "PENDING"}
