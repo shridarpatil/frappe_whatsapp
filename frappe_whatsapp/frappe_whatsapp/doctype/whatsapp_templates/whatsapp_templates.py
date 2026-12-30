@@ -271,7 +271,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             make_request("DELETE", url, headers=self._headers)
         except Exception:
             res = frappe.flags.integration_request.json().get("error", {})
-            if res.get("error_user_title") == "Message Template Not Found":
+            if (res.get("error_user_title") or "").lower() == "message template not found":
                 frappe.msgprint(
                     "Deleted locally", res.get("error_user_title", "Error"), alert=True
                 )
