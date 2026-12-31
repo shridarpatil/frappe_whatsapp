@@ -8,6 +8,7 @@
   "profile_name",
   "column_break_wzto",
   "number",
+  "user_id",
   "section_break_abeu",
   "contact",
   "column_break_qdww",
@@ -34,6 +35,14 @@
    "label": "Number",
    "reqd": 1,
    "unique": 1
+  },
+  {
+   "description": "The business-scoped user ID (BSUID) that Meta sends with every message of this user. It identifies the user also when they hide or change their phone number.",
+   "fieldname": "user_id",
+   "fieldtype": "Data",
+   "label": "WhatsApp User ID",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "section_break_abeu",
@@ -66,7 +75,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-06-19 19:51:11.001227",
+ "modified": "2026-12-31 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Frappe Whatsapp",
  "name": "WhatsApp Profiles",

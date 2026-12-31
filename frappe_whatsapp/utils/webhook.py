@@ -8,6 +8,11 @@ from werkzeug.wrappers import Response
 import frappe.utils
 
 from frappe_whatsapp.utils import get_whatsapp_account
+from frappe_whatsapp.utils.user_identity import (
+	apply_identity_change,
+	get_sender_number,
+	remember_user_id,
+)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -74,12 +79,20 @@ def post():
 
 	if messages:
 		for message in messages:
+			message_type = message['type']
+			if message_type == 'system':
+				# A user changed their phone number or WhatsApp user ID. System
+				# messages are not chat messages: "system" is not a content
+				# type of WhatsApp Message.
+				apply_identity_change(message)
+				continue
+
 			# A user with a WhatsApp username can hide their phone number.
 			# Meta then leaves out "from" and sends only "from_user_id", the
-			# user's business-scoped user ID (BSUID), which is then used in
-			# its place.
-			sender = message.get('from') or message.get('from_user_id')
-			message_type = message['type']
+			# user's business-scoped user ID (BSUID). The message is stored
+			# under the number of the user's profile, found by the BSUID first
+			# (see utils/user_identity.py).
+			sender = get_sender_number(message)
 			is_reply = True if message.get('context') and 'forwarded' not in message.get('context') else False
 			reply_to_message_id = message['context']['id'] if is_reply else None
 			if message_type == 'text':
@@ -271,6 +284,8 @@ def post():
 					"profile_name":sender_profile_name,
 					"whatsapp_account":whatsapp_account.name
 				}).insert(ignore_permissions=True)
+
+			remember_user_id(sender, message.get('from_user_id'))
 
 	else:
 		changes = None
