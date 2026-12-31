@@ -303,6 +303,112 @@ class TestWebhookEndpoint(IntegrationTestCase):
         self.assertEqual(msg.message, "Hello without a phone number")
         self.assertTrue(frappe.db.exists("WhatsApp Profiles", {"number": user_id}))
 
+    def _post_messages(self, *messages):
+        """POST the messages to the webhook, as Meta sends them."""
+        payload = {
+            "entry": [{
+                "changes": [{
+                    "value": {
+                        "metadata": {"phone_number_id": "webhook_ep_phone_id"},
+                        "contacts": [{"profile": {"name": "Identity Test"}}],
+                        "messages": list(messages),
+                    }
+                }]
+            }]
+        }
+        frappe.local.form_dict = frappe._dict(payload)
+        with patch("frappe_whatsapp.utils.webhook.frappe.request", self._make_mock_request("POST")):
+            from frappe_whatsapp.utils.webhook import webhook
+            webhook()
+
+    def _text_message(self, message_id, phone=None, user_id=None):
+        message = {"id": message_id, "type": "text", "text": {"body": "Identity test"}}
+        if phone:
+            message["from"] = phone
+        if user_id:
+            message["from_user_id"] = user_id
+        return message
+
+    def _message_sender(self, message_id):
+        return frappe.db.get_value("WhatsApp Message", {"message_id": message_id}, "from")
+
+    def _profiles(self, *numbers):
+        return frappe.get_all(
+            "WhatsApp Profiles",
+            or_filters=[["number", "in", numbers], ["user_id", "in", numbers]],
+            fields=["number", "user_id"],
+        )
+
+    def test_webhook_hidden_then_shared_phone_number_keeps_profile(self):
+        """A user first seen with a hidden phone number keeps their profile when the phone is shared."""
+        user_id, phone = "IN.9199identity1", "919900112401"
+        self.addCleanup(self._delete_profile, user_id)
+        self.addCleanup(self._delete_profile, phone)
+
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_1a", user_id=user_id))
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_1b", phone=phone, user_id=user_id))
+
+        self.assertEqual(self._message_sender("wamid.webhook_ep_identity_1b"), user_id)
+        self.assertEqual(self._profiles(user_id, phone), [{"number": user_id, "user_id": user_id}])
+
+    def test_webhook_shared_then_hidden_phone_number_keeps_profile(self):
+        """A user first seen with their phone number keeps their profile when they hide it."""
+        user_id, phone = "IN.9199identity2", "919900112402"
+        self.addCleanup(self._delete_profile, user_id)
+        self.addCleanup(self._delete_profile, phone)
+
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_2a", phone=phone, user_id=user_id))
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_2b", user_id=user_id))
+
+        self.assertEqual(self._message_sender("wamid.webhook_ep_identity_2b"), phone)
+        self.assertEqual(self._profiles(user_id, phone), [{"number": phone, "user_id": user_id}])
+
+    def test_webhook_user_changed_user_id_moves_profile(self):
+        """A user_changed_user_id system message moves the profile and its messages to the new user ID."""
+        old_user_id, new_user_id = "IN.9199identity3", "IN.9199identity3new"
+        self.addCleanup(self._delete_profile, old_user_id)
+        self.addCleanup(self._delete_profile, new_user_id)
+
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_3a", user_id=old_user_id))
+        self._post_messages({
+            "id": "wamid.webhook_ep_identity_3b",
+            "type": "system",
+            "system": {
+                "body": f"User changed from {old_user_id} to {new_user_id}",
+                "user_id": new_user_id,
+                "previous_user_id": old_user_id,
+                "type": "user_changed_user_id",
+            },
+        })
+
+        self.assertEqual(self._profiles(old_user_id, new_user_id), [{"number": new_user_id, "user_id": new_user_id}])
+        self.assertEqual(self._message_sender("wamid.webhook_ep_identity_3a"), new_user_id)
+        self.assertFalse(frappe.db.exists("WhatsApp Message", {"message_id": "wamid.webhook_ep_identity_3b"}))
+
+    def test_webhook_user_changed_number_moves_profile(self):
+        """A user_changed_number system message moves the profile and its messages to the new number."""
+        old_phone, new_phone = "919900112404", "919900112405"
+        old_user_id, new_user_id = "IN.9199identity4", "IN.9199identity4new"
+        self.addCleanup(self._delete_profile, old_phone)
+        self.addCleanup(self._delete_profile, new_phone)
+
+        self._post_messages(self._text_message("wamid.webhook_ep_identity_4a", phone=old_phone, user_id=old_user_id))
+        self._post_messages({
+            "from": old_phone,
+            "id": "wamid.webhook_ep_identity_4b",
+            "type": "system",
+            "system": {
+                "body": f"User changed from {old_phone} to {new_phone}",
+                "wa_id": new_phone,
+                "user_id": new_user_id,
+                "previous_user_id": old_user_id,
+                "type": "user_changed_number",
+            },
+        })
+
+        self.assertEqual(self._profiles(old_phone, new_phone), [{"number": new_phone, "user_id": new_user_id}])
+        self.assertEqual(self._message_sender("wamid.webhook_ep_identity_4a"), new_phone)
+
     def _delete_profile(self, number):
         for name in frappe.get_all("WhatsApp Profiles", filters={"number": number}, pluck="name"):
             frappe.delete_doc("WhatsApp Profiles", name, force=True)
