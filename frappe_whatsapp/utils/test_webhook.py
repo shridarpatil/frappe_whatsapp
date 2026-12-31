@@ -263,6 +263,51 @@ class TestWebhookEndpoint(IntegrationTestCase):
         self.assertEqual(msg.message, "Hello from webhook test")
         self.assertEqual(msg.content_type, "text")
 
+    def test_webhook_post_message_with_hidden_phone_number(self):
+        """Test POST webhook with a message from a user who hides their phone number.
+
+        Meta then leaves out "from" and sends only "from_user_id" (the
+        business-scoped user ID), which takes the place of the phone number.
+        """
+        user_id = "IN.9199webhookbsuid1"
+        self.addCleanup(self._delete_profile, user_id)
+        mock_request = self._make_mock_request("POST")
+        payload = {
+            "entry": [{
+                "changes": [{
+                    "value": {
+                        "metadata": {"phone_number_id": "webhook_ep_phone_id"},
+                        "contacts": [{
+                            "profile": {"name": "Username User", "username": "username_user"},
+                            "user_id": user_id,
+                        }],
+                        "messages": [{
+                            "from_user_id": user_id,
+                            "id": "wamid.webhook_ep_bsuid_1",
+                            "type": "text",
+                            "text": {"body": "Hello without a phone number"},
+                        }]
+                    }
+                }]
+            }]
+        }
+        frappe.local.form_dict = frappe._dict(payload)
+
+        with patch("frappe_whatsapp.utils.webhook.frappe.request", mock_request):
+            from frappe_whatsapp.utils.webhook import webhook
+            webhook()
+
+        msg = frappe.get_doc("WhatsApp Message", {"message_id": "wamid.webhook_ep_bsuid_1"})
+        self.assertEqual(msg.type, "Incoming")
+        self.assertEqual(msg.get("from"), user_id)
+        self.assertEqual(msg.message, "Hello without a phone number")
+        self.assertTrue(frappe.db.exists("WhatsApp Profiles", {"number": user_id}))
+
+    def _delete_profile(self, number):
+        for name in frappe.get_all("WhatsApp Profiles", filters={"number": number}, pluck="name"):
+            frappe.delete_doc("WhatsApp Profiles", name, force=True)
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit -- test fixture must be visible to later queries
+
     def test_webhook_post_reaction_message(self):
         """Test POST webhook with reaction message."""
         mock_request = self._make_mock_request("POST")

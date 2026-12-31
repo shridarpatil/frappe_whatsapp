@@ -9,6 +9,7 @@ from frappe_whatsapp.testing import IntegrationTestCase
 from frappe_whatsapp.utils import (
     format_number,
     get_notifications_map,
+    is_business_scoped_user_id,
     get_whatsapp_account,
     run_server_script_for_doc_event,
     trigger_whatsapp_notifications,
@@ -26,6 +27,25 @@ class TestFormatNumber(IntegrationTestCase):
 
     def test_plus_only_at_start(self):
         self.assertEqual(format_number("+1234567890"), "1234567890")
+
+
+class TestIsBusinessScopedUserId(IntegrationTestCase):
+    """Tests for is_business_scoped_user_id utility."""
+
+    def test_business_scoped_user_id(self):
+        self.assertTrue(is_business_scoped_user_id("US.13491208655302741918"))
+        self.assertTrue(is_business_scoped_user_id("EG.2778271809294921"))
+
+    def test_parent_business_scoped_user_id(self):
+        self.assertTrue(is_business_scoped_user_id("US.ENT.11815799212886844830"))
+
+    def test_phone_numbers_are_not_user_ids(self):
+        self.assertFalse(is_business_scoped_user_id("919900112233"))
+        self.assertFalse(is_business_scoped_user_id("+919900112233"))
+
+    def test_empty_value(self):
+        self.assertFalse(is_business_scoped_user_id(None))
+        self.assertFalse(is_business_scoped_user_id(""))
 
 
 class TestGetWhatsAppAccount(IntegrationTestCase):
