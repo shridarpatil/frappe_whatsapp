@@ -1,4 +1,6 @@
 """Run on each event."""
+import re
+
 import frappe
 
 from frappe.core.doctype.server_script.server_script_utils import EVENT_MAP
@@ -182,3 +184,18 @@ def format_number(number):
         number = number[1 : len(number)]
 
     return number
+
+
+# A business-scoped user ID (BSUID): a two-letter country code, a dot, then
+# up to 128 letters and digits, e.g. "US.13491208655302741918".
+BSUID_PATTERN = re.compile(r"^[A-Z]{2}\.[A-Za-z0-9.]{1,128}$")
+
+
+def is_business_scoped_user_id(value):
+    """Whether *value* is a WhatsApp business-scoped user ID, not a phone number.
+
+    WhatsApp users can hide their phone number behind a username. Meta then
+    identifies them by a BSUID only. See
+    https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
+    """
+    return bool(value and BSUID_PATTERN.match(value))
