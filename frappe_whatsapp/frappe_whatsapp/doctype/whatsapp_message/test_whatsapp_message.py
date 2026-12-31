@@ -114,6 +114,41 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(sent_data["text"]["body"], "Hello from test")
 
     @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message.make_post_request")
+    def test_outgoing_text_message_to_business_scoped_user_id(self, mock_post):
+        """Test that a message to a business-scoped user ID is sent in "recipient", not "to"."""
+        user_id = "IN.9199msgbsuid1"
+        mock_post.return_value = {
+            "messages": [{"id": "wamid.test_outgoing_bsuid_1"}],
+            "contacts": [{"input": user_id, "user_id": user_id}]
+        }
+        doc = frappe.get_doc({
+            "doctype": "WhatsApp Message",
+            "type": "Outgoing",
+            "to": user_id,
+            "message": "Hello username user",
+            "message_type": "Manual",
+            "content_type": "text",
+            "whatsapp_account": "Test WA Msg Account",
+        })
+        doc.insert(ignore_permissions=True)
+        self.addCleanup(self._delete_messages_and_profile, user_id)
+
+        self.assertEqual(doc.message_id, "wamid.test_outgoing_bsuid_1")
+        call_args = mock_post.call_args
+        sent_data = json.loads(call_args.kwargs.get("data", call_args[1].get("data", "")))
+        self.assertNotIn("to", sent_data)
+        self.assertEqual(sent_data["recipient"], user_id)
+        self.assertEqual(sent_data["recipient_type"], "individual")
+        self.assertEqual(sent_data["text"]["body"], "Hello username user")
+
+    def _delete_messages_and_profile(self, number):
+        for name in frappe.get_all("WhatsApp Message", filters={"to": number}, pluck="name"):
+            frappe.delete_doc("WhatsApp Message", name, force=True)
+        for name in frappe.get_all("WhatsApp Profiles", filters={"number": number}, pluck="name"):
+            frappe.delete_doc("WhatsApp Profiles", name, force=True)
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit -- test fixture must be visible to later queries
+
+    @patch("frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message.make_post_request")
     def test_outgoing_text_message_with_plus_number(self, mock_post):
         """Test that + is stripped from phone numbers."""
         mock_post.return_value = {

@@ -8,6 +8,11 @@ from werkzeug.wrappers import Response
 import frappe.utils
 
 from frappe_whatsapp.utils import get_whatsapp_account
+from frappe_whatsapp.utils.user_identity import (
+	apply_identity_change,
+	get_sender_number,
+	remember_user_id,
+)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -75,13 +80,26 @@ def post():
 	if messages:
 		for message in messages:
 			message_type = message['type']
+			if message_type == 'system':
+				# A user changed their phone number or WhatsApp user ID. System
+				# messages are not chat messages: "system" is not a content
+				# type of WhatsApp Message.
+				apply_identity_change(message)
+				continue
+
+			# A user with a WhatsApp username can hide their phone number.
+			# Meta then leaves out "from" and sends only "from_user_id", the
+			# user's business-scoped user ID (BSUID). The message is stored
+			# under the number of the user's profile, found by the BSUID first
+			# (see utils/user_identity.py).
+			sender = get_sender_number(message)
 			is_reply = True if message.get('context') and 'forwarded' not in message.get('context') else False
 			reply_to_message_id = message['context']['id'] if is_reply else None
 			if message_type == 'text':
 				frappe.get_doc({
 					"doctype": "WhatsApp Message",
 					"type": "Incoming",
-					"from": message['from'],
+					"from": sender,
 					"message": message['text']['body'],
 					"message_id": message['id'],
 					"reply_to_message_id": reply_to_message_id,
@@ -94,7 +112,7 @@ def post():
 				frappe.get_doc({
 					"doctype": "WhatsApp Message",
 					"type": "Incoming",
-					"from": message['from'],
+					"from": sender,
 					"message": message['reaction']['emoji'],
 					"reply_to_message_id": message['reaction']['message_id'],
 					"message_id": message['id'],
@@ -111,7 +129,7 @@ def post():
 					frappe.get_doc({
 						"doctype": "WhatsApp Message",
 						"type": "Incoming",
-						"from": message['from'],
+						"from": sender,
 						"message": interactive_data['button_reply']['id'],
 						"message_id": message['id'],
 						"reply_to_message_id": reply_to_message_id,
@@ -125,7 +143,7 @@ def post():
 					frappe.get_doc({
 						"doctype": "WhatsApp Message",
 						"type": "Incoming",
-						"from": message['from'],
+						"from": sender,
 						"message": interactive_data['list_reply']['id'],
 						"message_id": message['id'],
 						"reply_to_message_id": reply_to_message_id,
@@ -155,7 +173,7 @@ def post():
 					msg_doc = frappe.get_doc({
 						"doctype": "WhatsApp Message",
 						"type": "Incoming",
-						"from": message['from'],
+						"from": sender,
 						"message": summary_message,
 						"message_id": message['id'],
 						"reply_to_message_id": reply_to_message_id,
@@ -170,7 +188,7 @@ def post():
 					frappe.publish_realtime(  # nosemgrep: frappe-realtime-pick-room -- intentional site-wide fan-out for chat UIs (whatsapp_chat companion app) listening for inbound flow responses
 						"whatsapp_flow_response",
 						{
-							"phone": message['from'],
+							"phone": sender,
 							"message_id": message['id'],
 							"flow_response": flow_response,
 							"whatsapp_account": whatsapp_account.name
@@ -184,7 +202,7 @@ def post():
 				frappe.get_doc({
 					"doctype": "WhatsApp Message",
 					"type": "Incoming",
-					"from": message['from'],
+					"from": sender,
 					"message": _("New Order Received via WhatsApp"),
 					"message_id": message['id'],
 					"content_type": "order",
@@ -218,7 +236,7 @@ def post():
 						message_doc = frappe.get_doc({
 							"doctype": "WhatsApp Message",
 							"type": "Incoming",
-							"from": message['from'],
+							"from": sender,
 							"message_id": message['id'],
 							"reply_to_message_id": reply_to_message_id,
 							"is_reply": is_reply,
@@ -246,7 +264,7 @@ def post():
 				frappe.get_doc({
 					"doctype": "WhatsApp Message",
 					"type": "Incoming",
-					"from": message['from'],
+					"from": sender,
 					"message": message['button']['text'],
 					"message_id": message['id'],
 					"reply_to_message_id": reply_to_message_id,
@@ -259,13 +277,15 @@ def post():
 				frappe.get_doc({
 					"doctype": "WhatsApp Message",
 					"type": "Incoming",
-					"from": message['from'],
+					"from": sender,
 					"message_id": message['id'],
 					"message": message[message_type].get(message_type),
 					"content_type" : message_type,
 					"profile_name":sender_profile_name,
 					"whatsapp_account":whatsapp_account.name
 				}).insert(ignore_permissions=True)
+
+			remember_user_id(sender, message.get('from_user_id'))
 
 	else:
 		changes = None

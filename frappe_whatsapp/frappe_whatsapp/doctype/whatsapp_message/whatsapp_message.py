@@ -6,7 +6,7 @@ from frappe import _, throw
 from frappe.model.document import Document
 from frappe.integrations.utils import make_post_request
 
-from frappe_whatsapp.utils import get_whatsapp_account, format_number
+from frappe_whatsapp.utils import get_whatsapp_account, format_number, is_business_scoped_user_id
 
 class WhatsAppMessage(Document):
     def validate(self):
@@ -340,6 +340,12 @@ class WhatsAppMessage(Document):
 
     def notify(self, data):
         """Notify."""
+        if is_business_scoped_user_id(data.get("to")):
+            # Meta expects a business-scoped user ID (a user who hides their
+            # phone number behind a username) in "recipient", not in "to".
+            data["recipient"] = data.pop("to")
+            data["recipient_type"] = "individual"
+
         whatsapp_account = frappe.get_doc(
             "WhatsApp Account",
             self.whatsapp_account,
